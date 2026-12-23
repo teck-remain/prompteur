@@ -47,7 +47,7 @@ const sorter=()=>row('Trier par',...[['title','Titre'],['artist','Artiste']].map
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 function migrate(d){
  if(!d||!Array.isArray(d.songs))throw 0;
- d.size=d.size||34;d.songs.forEach(s=>{s.id=s.id||uid();s.dur=s.dur||0});
+ d.size=d.size||34;d.speed=d.speed||4;d.songs.forEach(s=>{s.id=s.id||uid();s.dur=s.dur||0});
  if(!Array.isArray(d.sets))d.sets=[];
  return d;
 }
@@ -117,7 +117,7 @@ const fmt=s=>{const h=Math.floor(s/3600),m=Math.floor(s%3600/60),x=String(s%60).
 const parse=t=>{const m=t.trim().match(/^(\d+)(?:[:.h](\d{1,2}))?$/);return m?+m[1]*60+ +(m[2]||0):0};
 const find=id=>data.songs.find(s=>s.id===id);
 const total=ids=>ids.reduce((n,id)=>n+find(id).dur,0);
-function go(v){view=v;arr=false;render();scrollTo(0,0)}
+function go(v){stopHold();view=v;arr=false;render();scrollTo(0,0)}
 function play(list,i,from){queue=list;pos=i;back=from;go('play')}
 const edit=(s,from)=>{song=s;back=from;go('edit')};
 function render(){
@@ -178,8 +178,10 @@ function render(){
  }
  if(view==='play'){
   const s=queue[pos];
+  const sv=el('span',{textContent:'Vitesse '+data.speed});
+  const spd=d=>()=>{data.speed=Math.max(1,Math.min(10,data.speed+d));save();sv.textContent='Vitesse '+data.speed};
   app.append(el('div',{className:'row bar'},btn('Retour',()=>go(back)),el('h1',{textContent:s.title}),el('span',{textContent:(pos+1)+'/'+queue.length}),
-   btn('A−',()=>{data.size=Math.max(18,data.size-4);save();render()}),btn('A+',()=>{data.size=Math.min(80,data.size+4);save();render()})));
+   btn('A−',()=>{data.size=Math.max(18,data.size-4);save();render()}),btn('A+',()=>{data.size=Math.min(80,data.size+4);save();render()}),btn('V−',spd(-1)),sv,btn('V+',spd(1))));
   const box=el('div',{id:'lyrics'});box.style.fontSize=data.size+'px';
   let type='couplet',lines=[];
   const flush=()=>{const t=lines.join('\n').trim();if(t||type==='solo'){const d=el('div',{className:'sec '+type},el('small',{textContent:LAB[type]}),t);const c=(s.colors||DEF)[type]||DEF[type];d.style.color=c;if(type!=='couplet')d.style.borderColor=c;box.append(d)}lines=[]};
@@ -205,17 +207,47 @@ function render(){
   app.append(msg,t,row(btn('Restaurer',()=>{try{data=migrate(JSON.parse(t.value));save();go('home')}catch(e){msg.textContent='Ce texte n’est pas une sauvegarde complète. Recopie-le en entier.'}}),btn('Retour',()=>go('home'))));
  }
 }
+const DOWN=['PageDown','ArrowDown','ArrowRight',' ','Enter'],UP=['PageUp','ArrowUp','ArrowLeft'];
+const SPEEDS=[20,35,50,70,90,120,150,190,240,300],LONG=350;
+let held=null;
+function stopHold(){if(held){clearTimeout(held.timer);cancelAnimationFrame(held.raf);held=null}}
+function startScroll(){
+ if(!held)return;const me=held;me.started=true;
+ const max=()=>document.documentElement.scrollHeight-innerHeight;
+ let cy=scrollY,last=performance.now();
+ const tick=t=>{if(held!==me)return;const dt=Math.min(.1,(t-last)/1000);last=t;
+  cy=Math.max(0,Math.min(max(),cy+me.dir*SPEEDS[(data.speed||4)-1]*dt));scrollTo(0,cy);me.raf=requestAnimationFrame(tick)};
+ me.raf=requestAnimationFrame(tick);
+}
+function shortPress(dir){
+ const bar=document.querySelector('.bar'),top=(bar?bar.getBoundingClientRect().bottom:0)+8;
+ const secs=[...document.querySelectorAll('#lyrics .sec')];
+ const goTo=s=>scrollTo({top:scrollY+s.getBoundingClientRect().top-top,behavior:'smooth'});
+ const max=document.documentElement.scrollHeight-innerHeight;
+ if(dir>0){
+  const nx=secs.find(s=>s.getBoundingClientRect().top>top+6);
+  if(scrollY<max-3){if(nx)goTo(nx);else scrollBy({top:innerHeight*.8,behavior:'smooth'});return}
+  if(pos<queue.length-1){pos++;go('play')}
+ }else{
+  const pv=[...secs].reverse().find(s=>s.getBoundingClientRect().top<top-6);
+  if(pv)goTo(pv);
+  else if(scrollY>3)scrollTo({top:0,behavior:'smooth'});
+  else if(pos>0){pos--;go('play')}
+ }
+}
 addEventListener('keydown',e=>{
  if(view!=='play')return;
- const down=['PageDown','ArrowDown','ArrowRight',' ','Enter'].includes(e.key),up=['PageUp','ArrowUp','ArrowLeft'].includes(e.key);
- if(!down&&!up)return;
- e.preventDefault();if(e.repeat)return;
- const last=document.querySelector('#lyrics .sec:last-child');
- const atEnd=scrollY>=document.documentElement.scrollHeight-innerHeight-5||!last||last.getBoundingClientRect().bottom<=innerHeight;
- if(down&&atEnd){if(pos<queue.length-1){pos++;go('play')}}
- else if(up&&scrollY<=5){if(pos){pos--;go('play')}}
- else scrollBy({top:(down?1:-1)*innerHeight*.6,behavior:'smooth'});
+ const dir=DOWN.includes(e.key)?1:UP.includes(e.key)?-1:0;if(!dir)return;
+ e.preventDefault();if(e.repeat||held)return;
+ held={key:e.key,dir,started:false,raf:0,timer:setTimeout(startScroll,LONG)};
 });
+addEventListener('keyup',e=>{
+ if(!held||e.key!==held.key)return;
+ e.preventDefault();const h=held;stopHold();
+ if(!h.started&&view==='play')shortPress(h.dir);
+});
+addEventListener('blur',stopHold);
+document.addEventListener('visibilitychange',stopHold);
 let tx=0,ty=0,tt=0,tOK=false;
 addEventListener('touchstart',e=>{tOK=view==='play'&&e.touches.length===1&&!e.target.closest('button');if(tOK){tx=e.touches[0].clientX;ty=e.touches[0].clientY;tt=Date.now()}},{passive:true});
 addEventListener('touchend',e=>{if(!tOK)return;tOK=false;if(view!=='play')return;const t=e.changedTouches[0],dx=t.clientX-tx,dy=t.clientY-ty;
