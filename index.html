@@ -107,7 +107,7 @@ I'm Picky|Shaka Ponk|210`.split('\n').map(l=>{const [title,artist,d]=l.split('|'
  data.baseCreuse=true;
 }
 save();
-let view='home',song,set,queue=[],pos=0,back='home',arr=false;
+let view='home',song,set,queue=[],pos=0,back='home',editFrom='lib',arr=false;
 const app=document.getElementById('app');
 function el(tag,props,...kids){const e=Object.assign(document.createElement(tag),props);e.append(...kids);return e}
 const btn=(label,fn,cls)=>el('button',{textContent:label,className:cls||'',onclick:e=>{e.currentTarget.blur();fn()}});
@@ -119,7 +119,7 @@ const find=id=>data.songs.find(s=>s.id===id);
 const total=ids=>ids.reduce((n,id)=>n+find(id).dur,0);
 function go(v){stopHold();view=v;arr=false;render();scrollTo(0,0)}
 function play(list,i,from){queue=list;pos=i;back=from;go('play')}
-const edit=(s,from)=>{song=s;back=from;go('edit')};
+const edit=(s,from)=>{song=s;editFrom=from;go('edit')};
 function render(){
  app.replaceChildren();
  if(alertMsg)app.append(el('p',{textContent:alertMsg}));
@@ -180,7 +180,7 @@ function render(){
   const s=queue[pos];
   const sv=el('span',{textContent:'Vitesse '+data.speed});
   const spd=d=>()=>{data.speed=Math.max(1,Math.min(10,data.speed+d));save();sv.textContent='Vitesse '+data.speed};
-  app.append(el('div',{className:'row bar'},btn('Retour',()=>go(back)),el('h1',{textContent:s.title}),el('span',{textContent:(pos+1)+'/'+queue.length}),
+  app.append(el('div',{className:'row bar'},btn('Retour',()=>go(back)),el('h1',{textContent:s.title}),Object.assign(btn('✎',()=>edit(s,'play')),{ariaLabel:'Modifier cette chanson',title:'Modifier cette chanson'}),el('span',{textContent:(pos+1)+'/'+queue.length}),
    btn('A−',()=>{data.size=Math.max(18,data.size-4);save();render()}),btn('A+',()=>{data.size=Math.min(80,data.size+4);save();render()}),btn('V−',spd(-1)),sv,btn('V+',spd(1))));
   const box=el('div',{id:'lyrics'});box.style.fontSize=data.size+'px';
   let type='couplet',lines=[];
@@ -198,9 +198,9 @@ function render(){
   const ok=btn('Enregistrer',()=>{
    const d=parse(dur.value);if(dur.value.trim()&&!d){msg.textContent='Écris la durée comme ceci : 3:45';return}
    Object.assign(s,{title:title.value.trim()||'Sans titre',artist:artist.value.trim(),text:text.value,dur:d,colors:{couplet:picks.couplet.value,prerefrain:picks.prerefrain.value,refrain:picks.refrain.value,pont:picks.pont.value,solo:picks.solo.value}});
-   if(!song){s.id=uid();data.songs.push(s)}save();go(back)});
-  app.append(title,artist,dur,row(tag('Couplet'),tag('Pré-refrain'),tag('Refrain'),tag('Pont'),tag('Solo')),text,colors,msg,row(ok,btn('Annuler',()=>go(back))));
-  if(song)app.append(row(sure('Supprimer la chanson',()=>{data.songs=data.songs.filter(x=>x!==song);data.sets.forEach(x=>x.ids=x.ids.filter(id=>id!==song.id));save();go(back)})));
+   if(!song){s.id=uid();data.songs.push(s)}save();go(editFrom)});
+  app.append(title,artist,dur,row(tag('Couplet'),tag('Pré-refrain'),tag('Refrain'),tag('Pont'),tag('Solo')),text,colors,msg,row(ok,btn('Annuler',()=>go(editFrom))));
+  if(song)app.append(row(sure('Supprimer la chanson',()=>{data.songs=data.songs.filter(x=>x!==song);data.sets.forEach(x=>x.ids=x.ids.filter(id=>id!==song.id));save();go(editFrom==='play'?back:editFrom)})));
  }
  if(view==='backup'){
   const t=el('textarea',{value:JSON.stringify(data),ariaLabel:'Sauvegarde'}),msg=el('p',{textContent:'Copie ce texte dans Notes pour le garder. Pour restaurer, colle-le ici puis touche Restaurer.'});
